@@ -111,6 +111,8 @@ RunResult execute(const Problem& problem, const Snapshot* start) {
         result.samples.push_back(std::move(row));
     };
     result.progress = start ? solver.resume(*start,accept) : solver.solve(accept);
+    result.nonlinear = problem.law.active() && !problem.law.is_constant();
+    result.law_stats = solver.law_statistics();
     return result;
 }
 } // namespace
@@ -155,6 +157,8 @@ Assessment Auditor::inspect(const Snapshot& snapshot) const {
         throw std::out_of_range("结果时点不属于计划");
     for (auto value : snapshot.field)
         if (!std::isfinite(value)) throw std::invalid_argument("无法核验非有限场");
+    if (problem_.law.active() && !problem_.law.is_constant())
+        return inspect_nonlinear(snapshot);
     Assessment row{};
     row.time = snapshot.time;
     row.steps = snapshot.steps;
@@ -191,6 +195,47 @@ Assessment Auditor::inspect(const Snapshot& snapshot) const {
     return row;
 }
 
+Assessment Auditor::inspect_nonlinear(const Snapshot& snapshot) const {
+    Assessment row{};
+    row.time = snapshot.time;
+    row.steps = snapshot.steps;
+    row.nonlinear = true;
+    row.max_error = 0.;
+    row.rms_error = grid_.rms(snapshot.field);
+    row.max_sensor_error = 0.;
+    row.max_boundary_error = boundary_error(grid_, snapshot.field);
+    row.integral = grid_.integral(snapshot.field);
+    row.reference_integral = row.integral; // 非线性规律没有内置解析参考
+    row.input = snapshot.balance.input;
+    row.outward = snapshot.balance.outward;
+    row.reference_input = row.input;
+    row.reference_outward = row.outward;
+    row.accounting_residual =
+        row.integral - initial_integral_ - snapshot.balance.integrated;
+    row.physical_residual =
+        row.integral - initial_integral_ - row.input + row.outward;
+    const auto extrema = std::minmax_element(snapshot.field.begin(), snapshot.field.end());
+    const double min_excess = std::min(0., *extrema.first);
+    const double max_excess = std::max(0., *extrema.second);
+    row.minimum = problem_.ambient + min_excess;
+    row.maximum = problem_.ambient + max_excess;
+    row.law_minimum = row.minimum;
+    row.law_maximum = row.maximum;
+    // 测点仍给出物理温度读数；独立参考数据由 nlcheck/非线性测试比对。
+    for (const Sensor& sensor : problem_.sensors) {
+        const double value = grid_.sample(snapshot.field, sensor.x, sensor.y);
+        row.sensors.push_back({sensor.name, problem_.ambient + value,
+                               problem_.ambient + value, 0.});
+    }
+    const double energy_budget = problem_.accuracy * grid_.width() * grid_.height();
+    row.accuracy_pass = row.max_boundary_error <= 1e-12 &&
+        std::isfinite(row.physical_residual) &&
+        std::abs(row.accounting_residual) <= 1e-10 * (1. + std::abs(row.integral) +
+                                                     std::abs(initial_integral_)) &&
+        std::abs(row.physical_residual) <= energy_budget;
+    return row;
+}
+
 RunResult run_problem(const Problem& problem) { return execute(problem,nullptr); }
 RunResult continue_problem(const Problem& problem, const Snapshot& initial) { return execute(problem,&initial); }
 
@@ -199,6 +244,37 @@ void write_report(std::ostream& stream, const RunResult& result) {
     stream << std::setprecision(12);
     stream << "grid=" << result.plan.nx << 'x' << result.plan.ny
            << " plan=" << hex_fingerprint(fingerprint(canonical_problem(result.plan))) << '\n';
+    if (result.nonlinear) {
+        stream << "law=" << result.plan.law.describe() << '\n';
+        for (const auto& row : result.samples) {
+            stream << "time_us=" << row.time << " steps=" << row.steps
+                   << " integral=" << row.integral
+                   << " input=" << row.input << " outward=" << row.outward
+                   << " accounting_residual=" << row.accounting_residual
+                   << " physical_residual=" << row.physical_residual
+                   << " range=" << row.minimum << ',' << row.maximum
+                   << " law_range=" << row.law_minimum << ',' << row.law_maximum
+                   << " balance_pass=" << (row.accuracy_pass ? "yes" : "no") << '\n';
+        }
+        const auto& stats = result.law_stats;
+        stream << "max_physical_residual=" << result.maximum_physical_residual
+               << " steps=" << result.progress.steps
+               << " stable_step_us=" << result.progress.stable_step
+               << " shortened=" << result.progress.shortened
+               << " source_intervals=" << result.progress.source_intervals
+               << " law_tmin=" << stats.min_temperature
+               << " law_tmax=" << stats.max_temperature
+               << " segment_crossings=" << stats.segment_transitions;
+        if (!stats.segment_hits.empty()) {
+            stream << " segment_hits=";
+            for (std::size_t i = 0; i < stats.segment_hits.size(); ++i) {
+                if (i) stream << ',';
+                stream << stats.segment_hits[i];
+            }
+        }
+        stream << " nonlinear_balance_pass=" << (result.passed ? "yes" : "no") << '\n';
+        return;
+    }
     for (const auto& row : result.samples) {
         stream << "time_us=" << row.time << " steps=" << row.steps
                << " max_error=" << row.max_error << " rms_error=" << row.rms_error

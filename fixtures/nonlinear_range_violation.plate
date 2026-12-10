@@ -1,0 +1,13 @@
+PLATE 1
+domain 1 1
+grid 8 8
+material 0.12 20
+segment 15 20 0.10
+segment 20 23 0.20
+segment 23 24 0.30
+time 2000 50
+accuracy 0.02
+mode 1 1 5
+output 0
+output 2000
+END

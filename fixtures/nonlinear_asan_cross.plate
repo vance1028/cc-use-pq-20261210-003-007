@@ -1,0 +1,57 @@
+PLATE 1
+domain 1 1
+grid 32 32
+material 0.12 20
+segment 15 24.5 0.10
+segment 24.5 28.5 0.50
+segment 28.5 48 1.10
+time 20000 25
+accuracy 0.02
+mode 1 1 3.5
+source 1500 10000 1 1 720
+source 12000 17000 1 1 -260
+output 0
+output 500
+output 1000
+output 1500
+output 2000
+output 2500
+output 3000
+output 3500
+output 4000
+output 4500
+output 5000
+output 5500
+output 6000
+output 6500
+output 7000
+output 7500
+output 8000
+output 8500
+output 9000
+output 9500
+output 10000
+output 10500
+output 11000
+output 11500
+output 12000
+output 12500
+output 13000
+output 13500
+output 14000
+output 14500
+output 15000
+output 15500
+output 16000
+output 16500
+output 17000
+output 17500
+output 18000
+output 18500
+output 19000
+output 19500
+output 20000
+sensor center 0.5 0.5
+sensor quarter 0.25 0.5
+sensor edge 0 0.8
+END

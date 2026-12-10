@@ -43,6 +43,10 @@ struct Assessment {
     double physical_residual;
     double minimum;
     double maximum;
+    bool nonlinear = false;
+    double law_minimum = 0.;
+    double law_maximum = 0.;
+    std::size_t segment_crossings = 0;
     std::vector<SensorReading> sensors;
     bool accuracy_pass;
 };
@@ -51,6 +55,7 @@ public:
     explicit Auditor(const Problem& problem);
     Assessment inspect(const Snapshot& snapshot) const;
 private:
+    Assessment inspect_nonlinear(const Snapshot& snapshot) const;
     Problem problem_;
     Grid grid_;
     Reference reference_;
@@ -65,6 +70,8 @@ struct RunResult {
     double maximum_error;
     double maximum_physical_residual;
     bool passed;
+    bool nonlinear = false;
+    LawStats law_stats;
 };
 RunResult run_problem(const Problem& problem);
 RunResult continue_problem(const Problem& problem, const Snapshot& initial);

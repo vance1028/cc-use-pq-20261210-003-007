@@ -1,6 +1,7 @@
 #include "comfort/archive.hpp"
 #include "comfort/study.hpp"
 #include "comfort/series.hpp"
+#include "comfort/nonlinear_ref.hpp"
 #include <charconv>
 #include <iostream>
 #include <stdexcept>
@@ -28,6 +29,7 @@ void memory() {
 void help() {
     std::cout<<"comfort_plate solve <计划> [结果档案]\n"
              <<"comfort_plate study <计划> <网格1> <网格2> <网格3> ...\n"
+             <<"comfort_plate nlcheck <非线性计划> <独立参考CSV> <网格1> <网格2> <网格3> ...\n"
              <<"comfort_plate inspect <结果档案>\n"
              <<"comfort_plate verify <结果档案>\n"
              <<"comfort_plate export <结果档案>\n"
@@ -57,6 +59,19 @@ int dispatch(const std::vector<std::string>& args) {
         write_study(std::cout,study);
         memory();
         return study.convergence_pass&&study.accuracy_pass?0:3;
+    }
+    if(cmd=="nlcheck"&&args.size()>=3) {
+        auto p=load_problem(args[1]);
+        auto reference=load_nonlinear_reference(args[2]);
+        std::vector<int> sizes;
+        for(std::size_t i=3;i<args.size();++i)sizes.push_back(number(args[i]));
+        if(sizes.empty()) sizes={8,16,32};
+        auto study=run_nonlinear_study(p,reference,sizes);
+        write_nonlinear_study(std::cout,study);
+        std::cout<<"nl_check_pass="
+                 <<(study.convergence_pass&&study.reference_pass?"yes":"no")<<'\n';
+        memory();
+        return study.convergence_pass&&study.reference_pass?0:3;
     }
     if(cmd=="series"&&args.size()==3) {
         auto result=inspect_series(run_problem(load_problem(args[1])),run_problem(load_problem(args[2])));

@@ -1,4 +1,5 @@
 #pragma once
+#include "comfort/law.hpp"
 #include <cstdint>
 #include <iosfwd>
 #include <string>
@@ -37,6 +38,7 @@ struct Problem {
     Tick duration = 10000;
     Tick max_step = 100;
     double accuracy = 0.02;
+    DiffusivityLaw law;
     std::vector<Mode> initial;
     std::vector<Window> sources;
     std::vector<Tick> outputs;

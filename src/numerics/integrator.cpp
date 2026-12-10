@@ -11,7 +11,7 @@ constexpr long double max_work = 1200000000.L;
 
 class Workspace {
 public:
-    Workspace(const Grid& grid, const Laplacian& laplacian)
+    Workspace(const Grid& grid, const DiffusionOperator& laplacian)
         : grid_(grid), laplacian_(laplacian), scratch_(grid.empty()), source_(grid.empty()),
           k_{grid.empty(),grid.empty(),grid.empty(),grid.empty()} {}
 
@@ -46,7 +46,7 @@ public:
     }
 private:
     const Grid& grid_;
-    const Laplacian& laplacian_;
+    const DiffusionOperator& laplacian_;
     Field scratch_;
     Field source_;
     std::array<Field,4> k_;
@@ -89,8 +89,14 @@ std::size_t estimate_steps(const Problem& problem, Tick at, Tick step) {
 } // namespace
 
 Solver::Solver(const Problem& problem)
-    : problem_(problem), grid_(problem_), laplacian_(grid_,problem_.diffusivity) {}
+    : problem_(problem), grid_(problem_),
+      diffusion_(make_diffusion_operator(grid_, problem_)) {}
 const Grid& Solver::grid() const noexcept { return grid_; }
+
+LawStats Solver::law_statistics() const {
+    const LawStats* stats = diffusion_->law_stats();
+    return stats == nullptr ? LawStats{} : *stats;
+}
 
 Progress Solver::solve(const SnapshotHandler& output, const StepHandler& step) const {
     return resume({0,synthesize(grid_, problem_, problem_.initial),{},0},output,step);
@@ -101,16 +107,17 @@ Progress Solver::resume(const Snapshot& initial, const SnapshotHandler& output,
     verify_start(problem_,grid_,initial);
     Progress progress;
     progress.steps = initial.steps;
-    progress.stable_step = std::min(problem_.max_step,laplacian_.stable_step());
+    progress.stable_step = std::min(problem_.max_step,diffusion_->stable_step());
     const std::size_t count = estimate_steps(problem_,initial.time,progress.stable_step);
     if (count > max_steps-progress.steps ||
         static_cast<long double>(count) * grid_.size() > max_work)
         throw std::length_error("网格与步数的组合工作量超限");
-    Workspace workspace(grid_,laplacian_);
+    Workspace workspace(grid_,*diffusion_);
     Field value = initial.field;
     Balance balance = initial.balance;
     Tick at = initial.time;
     output(initial);
+    diffusion_->note_accepted(initial.field);
 
     for (Tick next : problem_.events()) {
         if (next <= at) continue;
@@ -120,9 +127,15 @@ Progress Solver::resume(const Snapshot& initial, const SnapshotHandler& output,
             const Tick length = std::min(progress.stable_step,next-at);
             if (length < progress.stable_step) ++progress.shortened;
             if (step) step(at,length);
-            workspace.advance(value,seconds(length),balance);
+            try {
+                workspace.advance(value,seconds(length),balance);
+            } catch (const LawRangeError& error) {
+                throw LawRangeError("推进至 t=" + std::to_string(at) +
+                                   " us 的时间步时物性规律失效: " + error.what());
+            }
             ++progress.steps;
             at += length;
+            diffusion_->note_accepted(value);
         }
         if (std::binary_search(problem_.outputs.begin(),problem_.outputs.end(),at))
             output({at,value,balance,progress.steps});

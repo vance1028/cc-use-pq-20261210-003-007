@@ -53,6 +53,7 @@ struct Reader {
     std::set<std::string> single;
     bool started = false;
     bool finished = false;
+    bool curve_seen = false;
 
     void once(const std::string& name) {
         require(single.insert(name).second, "重复参数 " + name);
@@ -80,6 +81,25 @@ struct Reader {
         } else if (tag == "material") {
             once(tag);
             parse(line, value.diffusivity, value.ambient);
+        } else if (tag == "segment") {
+            LawSegment segment{};
+            parse(line, segment.t_low, segment.t_high, segment.diffusivity);
+            value.law.enabled = true;
+            value.law.smooth_curve = false;
+            value.law.segments.push_back(segment);
+        } else if (tag == "curve") {
+            require(!curve_seen, "重复参数 curve");
+            curve_seen = true;
+            double d_ref = 0., slope = 0., t_ref = 0., t_low = 0., t_high = 0.;
+            parse(line, d_ref, slope, t_ref, t_low, t_high);
+            value.law.enabled = true;
+            value.law.smooth_curve = true;
+            value.law.curve_declared = true;
+            value.law.d_ref = d_ref;
+            value.law.slope = slope;
+            value.law.t_ref = t_ref;
+            value.law.t_low = t_low;
+            value.law.t_high = t_high;
         } else if (tag == "time") {
             once(tag);
             parse(line, value.duration, value.max_step);
@@ -118,6 +138,9 @@ void Problem::validate() const {
             "板材尺寸超出范围");
     require(valid_number(diffusivity, 1e-8, 10.0), "热扩散率超出范围");
     require(valid_number(ambient, -1000.0, 1000.0), "环境温度超出范围");
+    require(!(law.curve_declared && !law.segments.empty()),
+            "segment 分段规律与 curve 平滑规律不能同时声明");
+    law.validate(ambient);
     require(nx >= 4 && nx <= max_cells && nx % 2 == 0 &&
             ny >= 4 && ny <= max_cells && ny % 2 == 0, "网格须为偶数且在允许范围");
     require(duration > 0 && duration <= max_time && max_step > 0 && max_step <= duration,
@@ -192,8 +215,19 @@ void write_problem(std::ostream& stream, const Problem& problem) {
     stream << "PLATE 1\n"
            << "domain " << problem.width << ' ' << problem.height << '\n'
            << "grid " << problem.nx << ' ' << problem.ny << '\n'
-           << "material " << problem.diffusivity << ' ' << problem.ambient << '\n'
-           << "time " << problem.duration << ' ' << problem.max_step << '\n'
+           << "material " << problem.diffusivity << ' ' << problem.ambient << '\n';
+    if (problem.law.enabled) {
+        if (problem.law.smooth_curve) {
+            stream << "curve " << problem.law.d_ref << ' ' << problem.law.slope << ' '
+                   << problem.law.t_ref << ' ' << problem.law.t_low << ' '
+                   << problem.law.t_high << '\n';
+        } else {
+            for (const LawSegment& segment : problem.law.segments)
+                stream << "segment " << segment.t_low << ' ' << segment.t_high << ' '
+                       << segment.diffusivity << '\n';
+        }
+    }
+    stream << "time " << problem.duration << ' ' << problem.max_step << '\n'
            << "accuracy " << problem.accuracy << '\n';
     for (const auto& mode : problem.initial)
         stream << "mode " << mode.x << ' ' << mode.y << ' ' << mode.amplitude << '\n';
