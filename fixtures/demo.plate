@@ -1,0 +1,18 @@
+PLATE 1
+domain 1 1.2
+grid 32 32
+material 0.1 20
+time 20000 100
+accuracy 0.02
+mode 1 1 2
+mode 2 1 0.15
+source 2250 11250 1 1 3
+source 7250 15250 1 2 -1.5
+output 0
+output 3125
+output 10000
+output 20000
+sensor center 0.5 0.6
+sensor uneven 0.37 0.27
+sensor edge 0 0.8
+END
